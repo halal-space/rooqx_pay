@@ -1,4 +1,30 @@
-import Joi from 'joi';
+import { EnvConfig, envSchema } from "./env.config";
+
+/**
+ * @function Validation of enviroment varibale jus to make sure the env load up correctly with real values
+ * 
+ */
+export const validateEnvVar = (config: Record<string, unknown>): EnvConfig => {
+  try {
+    //used safe parse instead of parse() because safe parse does not throw error 
+    // on faild validation it return the parsed value 
+    const result = envSchema.safeParse(config);
+    // using zod schema to validate env varibles
+    
+    if(!result.success){
+      throw new Error(`Invalid environment variables\n Error: ${result.error.message}`);
+    }
+    return result.data;
+  } catch (error: unknown) {
+    // throw the error 
+    throw error;
+  }
+}
+
+
+
+
+/*import Joi from 'joi';
 
 const keyForMode = (mode: 'test' | 'live', kind: 'PUBLIC' | 'SECRET'): Joi.StringSchema =>
   Joi.string()
@@ -53,3 +79,4 @@ export function validateEnvironment(environment: NodeJS.ProcessEnv): NodeJS.Proc
 
   return result.value;
 }
+*/

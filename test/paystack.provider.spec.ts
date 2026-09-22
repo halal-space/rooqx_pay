@@ -1,6 +1,6 @@
 import { ConfigService } from '@nestjs/config';
 
-import type { Environment } from '../src/config/environment.types';
+import type { Environment } from '../src/config/env.config';
 import {
   type FetchFunction,
   PaystackProvider,

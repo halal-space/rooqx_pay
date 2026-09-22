@@ -1,0 +1,1 @@
+This folder contains the data transfer object, constant and every other shared varibled used all thorugh out the payment module

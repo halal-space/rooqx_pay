@@ -2,9 +2,9 @@ import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 
 import { appConfig } from './config/app.config';
-import { paystackConfig } from './config/paystack.config';
-import { validateEnvironment } from './config/validate-environment';
+import { validateEnvVar } from './config/validate-environment';
 import { PaymentsModule } from './payments/payments.module';
+import { paystackConfig } from './payments/shared/config/paystack.config';
 
 @Module({
   imports: [
@@ -13,7 +13,7 @@ import { PaymentsModule } from './payments/payments.module';
       expandVariables: false,
       isGlobal: true,
       load: [appConfig, paystackConfig],
-      validate: validateEnvironment,
+      validate: validateEnvVar,
     }),
     PaymentsModule,
   ],
