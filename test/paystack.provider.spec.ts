@@ -1,13 +1,13 @@
 import { ConfigService } from '@nestjs/config';
 
-import type { Environment } from '../src/config/env.config';
+import type { EnvConfig } from '../src/config/env.config';
 import {
   type FetchFunction,
   PaystackProvider,
-} from '../src/payments/infrastructure/paystack/paystack.provider';
+} from '../src/paystack/paystack/paystack.provider';
 
 describe('PaystackProvider', () => {
-  const config = new ConfigService<Environment, true>({
+  const config = new ConfigService<EnvConfig, true>({
     paystack: {
       baseUrl: 'https://api.paystack.co',
       mode: 'test',

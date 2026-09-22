@@ -3,8 +3,8 @@ import { ConfigModule } from '@nestjs/config';
 
 import { appConfig } from './config/app.config';
 import { validateEnvVar } from './config/validate-environment';
-import { PaymentsModule } from './payments/payments.module';
-import { paystackConfig } from './payments/shared/config/paystack.config';
+import { PaymentsModule } from './paystack/payments.module';
+import { paystackConfig } from './paystack/shared/config/paystack.config';
 
 @Module({
   imports: [
