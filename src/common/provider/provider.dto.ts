@@ -7,7 +7,7 @@ import {z} from 'zod'
 const initializePaymentDto = z.object({
     amount: z.number().min(1),
     currency: z.string().min(1),
-    customerEmail: z.email(),
+    email: z.email(),
     metadata: z.record(z.string(), z.unknown()).optional(),
     reference: z.string().optional(),
     options: z.record(z.string(), z.unknown()).optional(),
