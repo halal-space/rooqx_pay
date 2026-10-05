@@ -1,10 +1,11 @@
 import { Module } from '@nestjs/common';
-import { ConfigModule } from '@nestjs/config';
-
+import { ConfigModule, ConfigService } from '@nestjs/config';
+import { LoggerModule } from 'nestjs-pino';
 import { appConfig } from './config/app.config';
 import { validateEnvVar } from './config/validate-environment';
 import { PaymentsModule } from './paystack/payments.module';
 import { paystackConfig } from './paystack/shared/config/paystack.config';
+import { EnvConfig } from './config/env.config';
 
 @Module({
   imports: [
@@ -15,6 +16,53 @@ import { paystackConfig } from './paystack/shared/config/paystack.config';
       load: [appConfig, paystackConfig],
       validate: validateEnvVar,
     }),
+        // 1. Asynchronously configure Pino with your environment settings
+    LoggerModule.forRootAsync({
+      imports: [ConfigModule],
+      inject: [ConfigService],
+      useFactory: (config: ConfigService<EnvConfig, true>) => {
+        const isProduction = config.get('NODE_ENV', { infer: true }) === 'production';
+        return {
+          pinoHttp: {
+            // Level: 'debug' in development to see everything, 'info' in production for performance
+            level: isProduction ? 'info' : 'debug',
+            // REDACTION: Super secure! Automatically hides sensitive fields from logs
+            redact: {
+              paths: [
+                'req.headers.authorization',
+                'req.headers.cookie',
+                'req.body.secret_key',
+                'req.body.password',
+                'req.body.card_number',
+                'req.body.cvv',
+              ],
+              censor: '[REDACTED]',
+            },
+                       // Auto-assign a unique ID to every incoming request for distributed tracing
+            genReqId: (req) => req.headers['x-request-id'] || crypto.randomUUID(),
+
+            // Transport: Pretty colored output in local dev; raw JSON in production
+            transport: isProduction
+              ? undefined
+              : {
+                  target: 'pino-pretty',
+                  options: {
+                    colorize: true,
+                    singleLine: true,
+                    translateTime: 'SYS:yyyy-mm-dd HH:MM:ss',
+                    ignore: 'pid,hostname',
+                  },
+                },
+            // Custom log message formatting
+            customSuccessMessage: (req, res) =>
+              `HTTP ${req.method} ${req.url} - Status ${res.statusCode}`,
+            customErrorMessage: (req, res, err) =>
+              `HTTP ${req.method} ${req.url} - Status ${res.statusCode} - Error: ${err.message}`,
+          },
+        };
+      },
+    }),
+
     PaymentsModule,
   ],
 })

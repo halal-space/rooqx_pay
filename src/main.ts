@@ -9,12 +9,12 @@ async function bootstrap(): Promise<void> {
   const app = await NestFactory.create(AppModule, { bufferLogs: true });
   const config = app.get(ConfigService<EnvConfig, true>);
 
-  app.useLogger(app.get(Logger));
+   const logger = app.get(Logger);
+     app.useLogger(logger);
   app.enableShutdownHooks();
   app.setGlobalPrefix('api');
   const port = config.get('PORT', { infer: true });
   await app.listen(port);
-  Logger.log(`Rooqx Pay listening on port ${port}`, 'Bootstrap');
-}
+   logger.log(`Rooqx Pay listening on port ${port}`, 'Bootstrap');
 
-void bootstrap();
+void bootstrap();}
