@@ -4,11 +4,12 @@
 
 import { PaymentProvider } from "../common/provider/provider.interface";
 import { InitializePaymentDto, VerifyPaymentDto, RefundPaymentDto, HandleWebhookDto } from   "../common/provider/provider.dto";
-import { Inject, Injectable } from "@nestjs/common";
+import { Inject, Injectable, Logger } from "@nestjs/common";
 import {  ConfigType } from "@nestjs/config";
 import { paystackConfig } from "./shared/config/paystack.config";
 import axios, { AxiosError } from "axios";
 import { PaymentProviderError } from "../common/provider/provider.errors";
+import { generateTransactionReference } from "../common/helpers/gen-random-ref-no";
 
 @Injectable()
 export class PaystackService<T> implements PaymentProvider<T> {
@@ -18,6 +19,7 @@ export class PaystackService<T> implements PaymentProvider<T> {
         //and injectiong the entier env vars 
         @Inject(paystackConfig.KEY)
         private readonly config: ConfigType<typeof paystackConfig>,
+        private readonly logger = new Logger(PaystackService.name)
     ) {}
     /**
      * @description this is to initialize transation
@@ -27,9 +29,14 @@ export class PaystackService<T> implements PaymentProvider<T> {
      async initializeTransaction(dto: InitializePaymentDto): Promise<T> {
         try {
             const initTransactionUrl = `${this.config.base_url}/transaction/initialize`;
-            console.log("initTransactionUrl",initTransactionUrl);
+            this.logger.log("initTransactionUrl",initTransactionUrl);
             const secretKey = this.config.test_secret_key;
-            console.log("secretkey", secretKey)
+            this.logger.log("secretkey", secretKey)
+
+
+    // Generating the transaction reference
+            const transactionReference = generateTransactionReference();
+            
 
             const resp = await axios.post(initTransactionUrl, dto,{
                 headers: {
@@ -41,8 +48,8 @@ export class PaystackService<T> implements PaymentProvider<T> {
             });
 
             console.log("initTranscreponse:", resp)
-
-            return {success:true,reference:"",status:"",transaction_id:""} as T
+            this.logger.log("transactionReference", transactionReference)
+            return {success:true, reference:transactionReference,} as T
             
         } catch (err: unknown) {
     if (axios.isAxiosError(err)) {
