@@ -16,12 +16,13 @@ import { EnvConfig } from './config/env.config';
       load: [appConfig, paystackConfig],
       validate: validateEnvVar,
     }),
-        // 1. Asynchronously configure Pino with your environment settings
+    // 1. Asynchronously configure Pino with your environment settings
     LoggerModule.forRootAsync({
       imports: [ConfigModule],
       inject: [ConfigService],
       useFactory: (config: ConfigService<EnvConfig, true>) => {
-        const isProduction = config.get('NODE_ENV', { infer: true }) === 'production';
+        const isProduction =
+          config.get('NODE_ENV', { infer: true }) === 'production';
         return {
           pinoHttp: {
             // Level: 'debug' in development to see everything, 'info' in production for performance
@@ -38,8 +39,8 @@ import { EnvConfig } from './config/env.config';
               ],
               censor: '[REDACTED]',
             },
-                       // Auto-assign a unique ID to every incoming request for distributed tracing
-            genReqId: (req) => req.headers['x-request-id'] || crypto.randomUUID(),
+            // Auto-assign a unique ID to every incoming request for distributed tracing
+            genReqId: (req) => req.headers['x-pay-id'] || crypto.randomUUID(), // request id for rooqx pay is called pay-id instead of request-id
 
             // Transport: Pretty colored output in local dev; raw JSON in production
             transport: isProduction

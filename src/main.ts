@@ -16,5 +16,6 @@ async function bootstrap(): Promise<void> {
   const port = config.get('PORT', { infer: true });
   await app.listen(port);
    logger.log(`Rooqx Pay listening on port ${port}`, 'Bootstrap');
+}
 
-void bootstrap();}
+void bootstrap();
