@@ -6,6 +6,7 @@ import { validateEnvVar } from './config/validate-environment';
 import { PaymentsModule } from './paystack/payments.module';
 import { paystackConfig } from './paystack/shared/config/paystack.config';
 import { EnvConfig } from './config/env.config';
+import { DatabaseModule } from './database/database.module';
 
 @Module({
   imports: [
@@ -18,7 +19,7 @@ import { EnvConfig } from './config/env.config';
     }),
     // 1. Asynchronously configure Pino with your environment settings
     LoggerModule.forRootAsync({
-      imports: [ConfigModule],
+      imports: [ConfigModule, DatabaseModule, PaymentsModule],
       inject: [ConfigService],
       useFactory: (config: ConfigService<EnvConfig, true>) => {
         const isProduction =

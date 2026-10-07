@@ -30,6 +30,7 @@ let pool: Pool; // Stored so shutdown hook can close it
         return drizzle(pool, { schema });
       },
     },
+    DatabaseService,
   ],
   exports: [DRIZZLE, DatabaseService],
 })
