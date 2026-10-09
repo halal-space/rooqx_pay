@@ -8,6 +8,7 @@ import { paystackConfig } from './infrastructure/paystack/shared/config/paystack
 import { EnvConfig } from './config/env.config';
 import { DatabaseModule } from './database/database.module';
 import { databaseConfig } from './database/database.config';
+import { EncryptionModule } from './infrastructure/encryption/encryption.module';
 
 @Module({
   imports: [
@@ -66,6 +67,7 @@ import { databaseConfig } from './database/database.config';
       },
     }),
     DatabaseModule,
+    EncryptionModule,
     PaymentsModule,
   ],
 })

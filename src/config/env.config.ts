@@ -34,8 +34,23 @@ export const envSchema = z
     PAYSTACK_LIVE_PUBLIC_KEY: z.string().optional(),
 
     SERVICE_INTERNAL_SECRET: z.string().min(1),
+
+    // 256-bit symmetric key for encrypting merchant BYOK API secrets at rest.
+    ENCRYPTION_KEY: z.string().min(32).default('rooqx_pay_default_dev_key_32_bytes!'),
   })
   .superRefine((data, ctx) => {
+    // Production safeguard: ensure non-default encryption key in production.
+    if (
+      data.NODE_ENV === 'production' &&
+      data.ENCRYPTION_KEY === 'rooqx_pay_default_dev_key_32_bytes!'
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'Production requires a secure, non-default ENCRYPTION_KEY',
+        path: ['ENCRYPTION_KEY'],
+      });
+    }
+
     // Production safeguard: live mode is mandatory in production.
     if (data.NODE_ENV === 'production' && data.PAYSTACK_MODE !== 'live') {
       ctx.addIssue({
