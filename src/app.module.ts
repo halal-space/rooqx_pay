@@ -3,7 +3,7 @@ import { ConfigModule, ConfigService } from '@nestjs/config';
 import { LoggerModule } from 'nestjs-pino';
 import { appConfig } from './config/app.config';
 import { validateEnvVar } from './config/validate-environment';
-import { PaymentsModule } from './infrastructure/paystack/payments.module';
+import { PaystackModule } from './infrastructure/paystack/paystack.module';
 import { paystackConfig } from './infrastructure/paystack/shared/config/paystack.config';
 import { EnvConfig } from './config/env.config';
 import { DatabaseModule } from './database/database.module';
@@ -21,7 +21,7 @@ import { EncryptionModule } from './infrastructure/encryption/encryption.module'
     }),
     // 1. Asynchronously configure Pino with your environment settings
     LoggerModule.forRootAsync({
-      imports: [ConfigModule, DatabaseModule, PaymentsModule],
+      imports: [ConfigModule, DatabaseModule, PaystackModule],
       inject: [ConfigService],
       useFactory: (config: ConfigService<EnvConfig, true>) => {
         const isProduction =
@@ -68,7 +68,7 @@ import { EncryptionModule } from './infrastructure/encryption/encryption.module'
     }),
     DatabaseModule,
     EncryptionModule,
-    PaymentsModule,
+    PaystackModule,
   ],
 })
 export class AppModule {}

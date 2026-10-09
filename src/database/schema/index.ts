@@ -4,3 +4,5 @@
  */
 export * from './organizations';
 export * from './merchant-accounts';
+export * from './payments';
+export * from './provider-transactions';

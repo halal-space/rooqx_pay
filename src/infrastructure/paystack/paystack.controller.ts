@@ -8,9 +8,14 @@ import {
   Post,
   UseFilters,
 } from '@nestjs/common';
-import { PaystackService } from './payment.service';
-import { PaymentResult } from '../../common/provider/provider.interface';
-import { InitializePaymentDto } from '../../common/provider/provider.dto';
+import { PaystackService } from './paystack.service';
+import {
+  InitializedPayment,
+  InitializePaymentRequest,
+  ProviderCredentials,
+  VerifiedPaymentTransaction,
+  VerifyPaymentRequest,
+} from '../providers/contracts/provider-types';
 import { PaymentProviderExceptionFilter } from '../../common/provider/filters/exception.filler';
 //import { ApiTags } from '@nestjs/swagger';
 
@@ -18,9 +23,7 @@ import { PaymentProviderExceptionFilter } from '../../common/provider/filters/ex
 @UseFilters(PaymentProviderExceptionFilter)
 //@ApiTags('payments')
 export class PaystackController {
-  constructor(
-    private readonly paystackService: PaystackService<PaymentResult>,
-  ) {}
+  constructor(private readonly paystackService: PaystackService) {}
 
   @Post('initialize')
   @HttpCode(HttpStatus.OK)
@@ -29,9 +32,10 @@ export class PaystackController {
   //@ApiResponse({ status: 400, description: 'Invalid payment request' })
   //@ApiResponse({ status: 500, description: 'Internal server error' })
   async initializePayment(
-    @Body() dto: InitializePaymentDto,
-  ): Promise<PaymentResult> {
-    return await this.paystackService.initializeTransaction(dto);
+    @Body() dto: InitializePaymentRequest,
+    credentials: ProviderCredentials,
+  ): Promise<InitializedPayment> {
+    return await this.paystackService.initializePayment(dto, credentials);
   }
 
   @Get('verify/:reference')
@@ -41,8 +45,9 @@ export class PaystackController {
   //@ApiResponse({ status: 400, description: 'Invalid payment request' })
   //@ApiResponse({ status: 500, description: 'Internal server error' })
   async verifyPayment(
-    @Param('reference') reference: string,
-  ): Promise<PaymentResult> {
-    return await this.paystackService.verifyTransaction(reference);
+    @Body() dto: VerifyPaymentRequest,
+    credentials: ProviderCredentials,
+  ): Promise<VerifiedPaymentTransaction> {
+    return await this.paystackService.verifyPayment(dto, credentials);
   }
 }
