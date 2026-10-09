@@ -9,9 +9,9 @@ import {
   UseFilters,
 } from '@nestjs/common';
 import { PaystackService } from './payment.service';
-import { PaymentResult } from '../common/provider/provider.interface';
-import { InitializePaymentDto } from '../common/provider/provider.dto';
-import { PaymentProviderExceptionFilter } from '../common/provider/filters/exception.filler';
+import { PaymentResult } from '../../common/provider/provider.interface';
+import { InitializePaymentDto } from '../../common/provider/provider.dto';
+import { PaymentProviderExceptionFilter } from '../../common/provider/filters/exception.filler';
 //import { ApiTags } from '@nestjs/swagger';
 
 @Controller('/v1/payments')

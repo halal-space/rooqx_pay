@@ -2,19 +2,19 @@
  * this is the paystack provider file for initiallizing transation etc
  */
 
-import { PaymentProvider } from '../common/provider/provider.interface';
+import { PaymentProvider } from '../../common/provider/provider.interface';
 import {
   InitializePaymentDto,
   VerifyPaymentDto,
   RefundPaymentDto,
   HandleWebhookDto,
-} from '../common/provider/provider.dto';
+} from '../../common/provider/provider.dto';
 import { Header, Inject, Injectable, Logger } from '@nestjs/common';
 import { ConfigType } from '@nestjs/config';
 import { paystackConfig } from './shared/config/paystack.config';
 import axios, { AxiosError } from 'axios';
-import { PaymentProviderError } from '../common/provider/provider.errors';
-import { generateTransactionReference } from '../common/helpers/gen-random-ref-no';
+import { PaymentProviderError } from '../../common/provider/provider.errors';
+import { generateTransactionReference } from '../../common/helpers/gen-random-ref-no';
 import { success } from 'zod';
 
 @Injectable()

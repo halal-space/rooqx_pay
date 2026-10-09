@@ -3,10 +3,11 @@ import { ConfigModule, ConfigService } from '@nestjs/config';
 import { LoggerModule } from 'nestjs-pino';
 import { appConfig } from './config/app.config';
 import { validateEnvVar } from './config/validate-environment';
-import { PaymentsModule } from './paystack/payments.module';
-import { paystackConfig } from './paystack/shared/config/paystack.config';
+import { PaymentsModule } from './infrastructure/paystack/payments.module';
+import { paystackConfig } from './infrastructure/paystack/shared/config/paystack.config';
 import { EnvConfig } from './config/env.config';
 import { DatabaseModule } from './database/database.module';
+import { databaseConfig } from './database/database.config';
 
 @Module({
   imports: [
@@ -14,7 +15,7 @@ import { DatabaseModule } from './database/database.module';
       cache: true,
       expandVariables: false,
       isGlobal: true,
-      load: [appConfig, paystackConfig],
+      load: [appConfig, databaseConfig, paystackConfig],
       validate: validateEnvVar,
     }),
     // 1. Asynchronously configure Pino with your environment settings
@@ -64,7 +65,7 @@ import { DatabaseModule } from './database/database.module';
         };
       },
     }),
-
+    DatabaseModule,
     PaymentsModule,
   ],
 })
