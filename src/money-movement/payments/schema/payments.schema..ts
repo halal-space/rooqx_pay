@@ -12,7 +12,7 @@ import {
 import { baseColumns } from '../../../database/baseColumns';
 import { tenantColumns } from '../../../database/tenantColumns';
 import { organizations } from '../../../database/schema/organizations';
-import { merchantProviderAccounts } from '../../../database/schema/merchant-accounts';
+import { merchantProviderAccounts } from '../../../infrastructure/providers/accounts/repository/merchant-accounts.schema';
 
 // Payment lifecycle status enum representing authoritative business state.
 export const paymentStatusEnum = pgEnum('payment_status', [

@@ -8,7 +8,8 @@ export type ProviderErrorCode =
   | 'RATE_LIMIT_EXCEEDED'
   | 'DECLINED'
   | 'INVALID_REQUEST'
-  | 'PROVIDER_DOWN';
+  | 'PROVIDER_DOWN'
+  | 'INTERNAL_ERROR';
 
 /**
  * @description Standard base error for all payment provider exceptions.
@@ -41,7 +42,12 @@ export class ProviderTimeoutError extends PaymentProviderError {
     this.name = 'ProviderTimeoutError';
   }
 }
-
+export class ProviderInternalError extends PaymentProviderError {
+  constructor(message = 'Payment provider internal error', cause?: unknown) {
+    super(message, false, 'INTERNAL_ERROR', 500, true, cause);
+    this.name = 'ProviderInternalError';
+  }
+}
 /**
  * Thrown when merchant API keys are invalid, revoked, or unauthorized.
  */

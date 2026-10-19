@@ -1,7 +1,14 @@
-import { pgTable, text, varchar, unique, index } from 'drizzle-orm/pg-core';
-import { baseColumns } from '../baseColumns';
-import { tenantColumns } from '../tenantColumns';
-import { organizations } from './organizations';
+import {
+  pgTable,
+  text,
+  varchar,
+  unique,
+  index,
+  uuid,
+} from 'drizzle-orm/pg-core';
+import { baseColumns } from '../../../../database/baseColumns';
+import { tenantColumns } from '../../../../database/tenantColumns';
+import { organizations } from '../../../../database/schema';
 
 /**
  * @description Merchant provider accounts table storing Bring Your Own Key (BYOK) credentials.
@@ -14,10 +21,9 @@ export const merchantProviderAccounts = pgTable(
     ...baseColumns,
 
     // Foreign key linking credentials to the owning merchant organization.
-    organizationId: tenantColumns.organizationId.references(
-      () => organizations.id,
-      { onDelete: 'cascade' },
-    ),
+    organizationId: uuid('organization_id')
+      .references(() => organizations.id, { onDelete: 'cascade' })
+      .notNull(),
 
     // Optional project isolation if the merchant segregates credentials per application.
     projectId: tenantColumns.projectId,

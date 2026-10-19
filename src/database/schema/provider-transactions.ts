@@ -8,10 +8,11 @@ import {
   pgEnum,
   index,
   unique,
+  uuid,
 } from 'drizzle-orm/pg-core';
 import { baseColumns } from '../baseColumns';
 import { payments } from '../../money-movement/payments/schema/payments.schema.';
-import { merchantProviderAccounts } from './merchant-accounts';
+import { merchantProviderAccounts } from '../../infrastructure/providers/accounts/repository/merchant-accounts.schema';
 
 // Provider attempt status enum matching rail outcomes.
 export const providerTransactionStatusEnum = pgEnum(
@@ -38,12 +39,12 @@ export const providerTransactions = pgTable(
     ...baseColumns,
 
     // Parent logical payment record; restrict delete protects historical audit log.
-    paymentId: baseColumns.id
+    paymentId: uuid('payment_id')
       .references(() => payments.id, { onDelete: 'restrict' })
       .notNull(),
 
     // Merchant BYOK account connection used for this attempt.
-    merchantAccountId: baseColumns.id
+    merchantAccountId: uuid('merchant_account_id')
       .references(() => merchantProviderAccounts.id, { onDelete: 'restrict' })
       .notNull(),
 
