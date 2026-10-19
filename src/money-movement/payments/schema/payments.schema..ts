@@ -7,11 +7,12 @@ import {
   jsonb,
   pgEnum,
   index,
+  uuid,
 } from 'drizzle-orm/pg-core';
-import { baseColumns } from '../baseColumns';
-import { tenantColumns } from '../tenantColumns';
-import { organizations } from './organizations';
-import { merchantProviderAccounts } from './merchant-accounts';
+import { baseColumns } from '../../../database/baseColumns';
+import { tenantColumns } from '../../../database/tenantColumns';
+import { organizations } from '../../../database/schema/organizations';
+import { merchantProviderAccounts } from '../../../database/schema/merchant-accounts';
 
 // Payment lifecycle status enum representing authoritative business state.
 export const paymentStatusEnum = pgEnum('payment_status', [
@@ -36,16 +37,15 @@ export const payments = pgTable(
     reference: varchar('reference', { length: 100 }).notNull().unique(),
 
     // Merchant organization ownership; restrict delete prevents accidental accounting deletion.
-    organizationId: tenantColumns.organizationId.references(
-      () => organizations.id,
-      { onDelete: 'restrict' },
-    ),
+    organizationId: uuid('organization_id').references(() => organizations.id, {
+      onDelete: 'restrict',
+    }),
 
     // Optional project boundary if merchant isolates data per application.
     projectId: tenantColumns.projectId,
 
     // Merchant BYOK connection account used to route this payment.
-    merchantAccountId: tenantColumns.organizationId
+    merchantAccountId: uuid('merchant_account_id')
       .references(() => merchantProviderAccounts.id, { onDelete: 'restrict' })
       .notNull(),
 
@@ -64,6 +64,8 @@ export const payments = pgTable(
     // Optional business description (e.g., 'Pro Plan - Monthly Subscription').
     description: text('description'),
 
+    environment: varchar('environment', { length: 20 }).notNull(),
+
     // Exact timestamp when payment was confirmed settled by provider rail.
     paidAt: timestamp('paid_at', { withTimezone: true, mode: 'date' }),
 
@@ -75,9 +77,11 @@ export const payments = pgTable(
     index('idx_payments_org_status').on(table.organizationId, table.status),
     // Fast lookup for customer receipt/billing history queries.
     index('idx_payments_customer_email').on(table.customerEmail),
+    index('idx_payments_org_env').on(table.organizationId, table.environment),
   ],
 );
 
-// Inferred TypeScript types for queries and inserts.
+// Inferred TypeScript types for queries and inserts.export * from './payment-event';
+
 export type Payment = typeof payments.$inferSelect;
 export type NewPayment = typeof payments.$inferInsert;

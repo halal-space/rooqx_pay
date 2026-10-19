@@ -10,7 +10,7 @@ import {
   unique,
 } from 'drizzle-orm/pg-core';
 import { baseColumns } from '../baseColumns';
-import { payments } from './payments';
+import { payments } from '../../money-movement/payments/schema/payments.schema.';
 import { merchantProviderAccounts } from './merchant-accounts';
 
 // Provider attempt status enum matching rail outcomes.

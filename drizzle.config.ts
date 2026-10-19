@@ -1,7 +1,7 @@
 import { defineConfig } from 'drizzle-kit';
 
 export default defineConfig({
-  schema: './src/database/schema/schema.ts', // Path to your schema
+  schema: './src/database/schema/index.ts', // Path to your schema
   out: './drizzle', // Folder where SQL migrations will be saved
   dialect: 'postgresql',
   dbCredentials: {

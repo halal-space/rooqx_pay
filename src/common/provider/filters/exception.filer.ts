@@ -6,7 +6,7 @@ import {
   Logger,
 } from '@nestjs/common';
 import { Request, Response } from 'express';
-import { PaymentProviderError } from '../provider.errors'; 
+import { PaymentProviderError } from '../../../infrastructure/providers/contracts/provider-errors';
 
 /**
  * @Catch(PaymentProviderError)
@@ -58,11 +58,11 @@ export class PaymentProviderExceptionFilter implements ExceptionFilter {
       code: exception.code,
 
       // type: Provider sub-classification (e.g., 'card_error', 'api_error')
-      type: exception.type,
+      type: exception.cause,
 
       // retryable: Tells the frontend/client whether trying the exact same request again might work
       // e.g., true for network blips/timeouts, false for invalid card numbers
-      retryable: exception.retryable,
+      retryable: exception.isRetryable,
 
       // timestamp: ISO date string to correlate client bug reports with server logs
       timestamp: new Date().toISOString(),

@@ -8,15 +8,15 @@ import {
   Post,
   UseFilters,
 } from '@nestjs/common';
-import { PaystackService } from './paystack.service';
+import { PaystackService } from '../../infrastructure/paystack/paystack.service';
 import {
   InitializedPayment,
   InitializePaymentRequest,
   ProviderCredentials,
   VerifiedPaymentTransaction,
   VerifyPaymentRequest,
-} from '../providers/contracts/provider-types';
-import { PaymentProviderExceptionFilter } from '../../common/provider/filters/exception.filler';
+} from '../../infrastructure/providers/contracts/provider-types';
+import { PaymentProviderExceptionFilter } from '../../common/provider/filters/exception.filer';
 //import { ApiTags } from '@nestjs/swagger';
 
 @Controller('/v1/payments')

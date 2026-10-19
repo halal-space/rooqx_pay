@@ -16,6 +16,8 @@ export type ProviderErrorCode =
 export class PaymentProviderError extends Error {
   constructor(
     message: string,
+    public readonly success: false, // it an error so success would alway be flase
+
     // Machine-readable code guaranteed to be one of the known provider error types.
     public readonly code: ProviderErrorCode,
     // HTTP status code from the provider API (e.g., 401, 429, 502).
@@ -35,7 +37,7 @@ export class PaymentProviderError extends Error {
  */
 export class ProviderTimeoutError extends PaymentProviderError {
   constructor(message = 'Payment provider request timed out', cause?: unknown) {
-    super(message, 'TIMEOUT', 504, true, cause);
+    super(message, false, 'TIMEOUT', 504, true, cause);
     this.name = 'ProviderTimeoutError';
   }
 }
@@ -48,7 +50,7 @@ export class ProviderAuthError extends PaymentProviderError {
     message = 'Invalid or expired merchant credentials',
     cause?: unknown,
   ) {
-    super(message, 'AUTHENTICATION_ERROR', 401, false, cause);
+    super(message, false, 'AUTHENTICATION_ERROR', 401, false, cause);
     this.name = 'ProviderAuthError';
   }
 }
@@ -61,7 +63,7 @@ export class ProviderRateLimitError extends PaymentProviderError {
     message = 'Payment provider rate limit exceeded',
     cause?: unknown,
   ) {
-    super(message, 'RATE_LIMIT_EXCEEDED', 429, true, cause);
+    super(message, false, 'RATE_LIMIT_EXCEEDED', 429, true, cause);
     this.name = 'ProviderRateLimitError';
   }
 }

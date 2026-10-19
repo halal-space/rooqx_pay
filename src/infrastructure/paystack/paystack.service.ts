@@ -26,6 +26,7 @@ import {
 @Injectable()
 export class PaystackService implements PaymentProvider {
   private readonly logger = new Logger(PaystackService.name);
+  private readonly provider = 'paystack';
 
   constructor(
     @Inject(paystackConfig.KEY)
@@ -65,6 +66,8 @@ export class PaystackService implements PaymentProvider {
 
       // Runtime schema validation ensures third-party API returned expected structure.
       return initializedPaymentSchema.parse({
+        success: true,
+        provider: this.provider,
         providerReference: data.reference,
         authorizationUrl: data.authorization_url,
         accessCode: data.access_code,
@@ -175,6 +178,7 @@ export class PaystackService implements PaymentProvider {
       const isRetryable = status ? status >= 500 : true;
       return new PaymentProviderError(
         message,
+        false,
         status && status >= 500 ? 'PROVIDER_DOWN' : 'INVALID_REQUEST',
         status,
         isRetryable,
@@ -188,6 +192,7 @@ export class PaystackService implements PaymentProvider {
 
     return new PaymentProviderError(
       'Unexpected provider error occurred',
+      false,
       'PROVIDER_DOWN',
       500,
       false,

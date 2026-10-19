@@ -4,5 +4,6 @@
  */
 export * from './organizations';
 export * from './merchant-accounts';
-export * from './payments';
+export * from '../../money-movement/payments/schema/payments.schema.';
 export * from './provider-transactions';
+export * from './payment-event';

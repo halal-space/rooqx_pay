@@ -1,5 +1,5 @@
 import { registerAs } from '@nestjs/config';
-import z from 'zod';
+
 
 export interface EncryptionIntface {
   key: string;
