@@ -88,7 +88,19 @@ export class PaymentService {
       },
     });
 
-    // 6. Call external provider rail (Non-blocking network call)
+    // 6. Pre-record physical provider transaction attempt BEFORE contacting external rail.
+    // Guarantees an immutable ledger record exists even if network fails or process crashes during the call.
+    await this.paymentQueries.createProviderTransaction({
+      paymentId: payment.id,
+      merchantAccountId,
+      provider: providerName,
+      providerReference: payment.reference,
+      status: 'pending',
+      amountMinor: payment.amountMinor,
+      currency: payment.currency,
+    });
+
+    // 7. Call external provider rail (Non-blocking network call)
     let providerResult;
     try {
       providerResult = await provider.initializePayment(
@@ -102,6 +114,21 @@ export class PaymentService {
         },
         credentials,
       );
+
+      // Provider call succeeded: update attempt record with gateway references
+      await this.paymentQueries.updateProviderTransaction(
+        payment.id,
+        payment.reference,
+        {
+          providerTransactionId: providerResult.accessCode,
+          status: 'processing',
+          gatewayResponse: 'Session initialized',
+          rawResponse: {
+            authorizationUrl: providerResult.authorizationUrl,
+            accessCode: providerResult.accessCode,
+          },
+        },
+      );
     } catch (error) {
       // Conservative classification of uncertainty:
       const isUncertain =
@@ -113,8 +140,7 @@ export class PaymentService {
             (error.statusCode !== undefined && error.statusCode >= 500)));
 
       if (isUncertain) {
-        // Uncertain outcome: network drop, timeout, or 5xx does NOT mean Paystack rejected it.
-        // Payment row remains 'pending' with an uncertainty event for reconciliation/verify recovery.
+        // Uncertain outcome: provider attempt remains 'pending' with uncertainty event for reconciliation
         await this.paymentQueries.createPaymentEvent({
           paymentId: payment.id,
           eventType: 'payment.initialization_uncertain',
@@ -124,14 +150,29 @@ export class PaymentService {
           correlationId: identity.requestId,
           metadata: {
             provider: providerName,
-            error: error instanceof Error ? error.message : 'Uncertain provider error',
-            code: error instanceof PaymentProviderError ? error.code : 'UNKNOWN',
+            error:
+              error instanceof Error
+                ? error.message
+                : 'Uncertain provider error',
+            code:
+              error instanceof PaymentProviderError ? error.code : 'UNKNOWN',
             uncertain: true,
           },
         });
       } else {
-        // Confirmed terminal rejection (e.g. invalid credentials, 4xx client error, rejected)
+        // Confirmed terminal rejection: mark both payment and provider attempt as failed
         await this.paymentQueries.updatePaymentStatus(payment.id, 'failed');
+        await this.paymentQueries.updateProviderTransaction(
+          payment.id,
+          payment.reference,
+          {
+            status: 'failed',
+            gatewayResponse:
+              error instanceof Error
+                ? error.message
+                : 'Initialization rejected',
+          },
+        );
         await this.paymentQueries.createPaymentEvent({
           paymentId: payment.id,
           eventType: 'payment.initialization_failed',
@@ -147,37 +188,6 @@ export class PaymentService {
       }
 
       throw error;
-    }
-
-    // 7. Provider call succeeded! Record external transaction attempt
-    try {
-      await this.paymentQueries.createProviderTransaction({
-        paymentId: payment.id,
-        merchantAccountId,
-        provider: providerName,
-        providerReference: providerResult.providerReference,
-        status: 'pending',
-        amountMinor: payment.amountMinor,
-        currency: payment.currency,
-      });
-    } catch (dbError) {
-      this.logger.error(
-        `Failed to record provider transaction for payment [${payment.reference}] after provider initialization succeeded!`,
-        dbError,
-      );
-      // NOTE: Do NOT mark payment as failed here! The charge was created on Paystack!
-      await this.paymentQueries.createPaymentEvent({
-        paymentId: payment.id,
-        eventType: 'payment.provider_tx_recording_failed',
-        fromStatus: 'pending',
-        toStatus: 'pending',
-        source: 'api',
-        correlationId: identity.requestId,
-        metadata: {
-          providerReference: providerResult.providerReference,
-          error: dbError instanceof Error ? dbError.message : 'DB error',
-        },
-      });
     }
 
     this.logger.log(
@@ -238,8 +248,18 @@ export class PaymentService {
       credentials,
     );
 
-    // 6. Update physical provider transaction record
-    // 6. Update physical provider transaction record with what the rail actually reported
+    // 6. Validate response reference integrity BEFORE updating local transaction state
+    if (verification.providerReference !== payment.reference) {
+      this.logger.error(
+        `Critical: Provider returned verification for reference [${verification.providerReference}], ` +
+          `which does not match authoritative payment reference [${payment.reference}]! Verification rejected.`,
+      );
+      throw new NotFoundException(
+        `Provider reference mismatch for payment [${payment.reference}]`,
+      );
+    }
+
+    // 7. Update physical provider transaction record with verified rail state
     await this.paymentQueries.updateProviderTransaction(
       payment.id,
       verification.providerReference,
@@ -253,20 +273,18 @@ export class PaymentService {
       },
     );
 
-    // 7. Authoritative financial validation and domain status mapping
+    // 8. Authoritative monetary validation and domain status mapping
     const previousStatus = payment.status;
     let nextStatus: Payment['status'] = payment.status;
 
     if (verification.status === 'success') {
-      // Strict financial integrity checks: Reference, Amount, and Currency MUST match!
-      const matchesReference =
-        verification.providerReference === payment.reference;
+      // Strict financial integrity checks: Amount and Currency MUST match!
       const matchesAmount =
         Number(verification.amountMinor) === Number(payment.amountMinor);
       const matchesCurrency =
         verification.currency?.toUpperCase() === payment.currency.toUpperCase();
 
-      if (matchesReference && matchesAmount && matchesCurrency) {
+      if (matchesAmount && matchesCurrency) {
         nextStatus = 'succeeded';
       } else {
         this.logger.error(

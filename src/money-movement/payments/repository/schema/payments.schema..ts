@@ -82,10 +82,28 @@ export const payments = pgTable(
     // Fast lookup for customer receipt/billing history queries.
     index('idx_payments_customer_email').on(table.customerEmail),
     index('idx_payments_org_env').on(table.organizationId, table.environment),
+
+    // Positive monetary amount constraint: amounts must be positive integers
+    check('ck_payments_amount_positive', sql`${table.amountMinor} > 0`),
+
+    // Environment rail restriction: strictly 'test' or 'live'
+    check(
+      'ck_payments_environment',
+      sql`${table.environment} IN ('test', 'live')`,
+    ),
+
+    // Composite foreign key: guarantees the merchant account belongs to the payment's organization
+    foreignKey({
+      columns: [table.merchantAccountId, table.organizationId],
+      foreignColumns: [
+        merchantProviderAccounts.id,
+        merchantProviderAccounts.organizationId,
+      ],
+      name: 'fk_payments_merchant_org',
+    }).onDelete('restrict'),
   ],
 );
 
-// Inferred TypeScript types for queries and inserts.export * from './payment-event';
-
+// Inferred TypeScript types for queries and inserts.
 export type Payment = typeof payments.$inferSelect;
 export type NewPayment = typeof payments.$inferInsert;
