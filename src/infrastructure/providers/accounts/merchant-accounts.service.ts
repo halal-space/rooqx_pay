@@ -178,29 +178,36 @@ export class MerchantAccountsService {
       );
     }
 
+    const encryptedSecretKey = this.encryptionService.encrypt(input.secretKey);
+
+    let record;
     if (existing && input.allowReplacement) {
       this.logger.warn(
         `Merchant connection replacement explicitly authorized for org [${input.organizationId}] ` +
-          `(${input.environment}) on [${provider}]. Previous account ID: [${existing.id}].`,
+          `(${input.environment}) on [${provider}]. Archiving previous account ID [${existing.id}] as revoked and issuing new connection record.`,
       );
-    }
-
-    const encryptedSecretKey = this.encryptionService.encrypt(input.secretKey);
-
-    const record =
-      await this.merchantAccountQueries.storeandUpdateMerchantAccount(
+      record = await this.merchantAccountQueries.replaceMerchantAccount(
+        existing.id,
         input,
         provider,
         encryptedSecretKey,
       );
+    } else {
+      record = await this.merchantAccountQueries.createMerchantAccount(
+        input,
+        provider,
+        encryptedSecretKey,
+      );
+    }
+
     if (!record) {
       throw new ProviderInternalError(
-        'Failed to store or update merchant account',
+        'Failed to store or replace merchant account',
       );
     }
 
     this.logger.log(
-      `Connected ${provider} credentials for org [${input.organizationId}] (${input.environment})`,
+      `Connected ${provider} credentials for org [${input.organizationId}] (${input.environment}) with account ID [${record.id}]`,
     );
 
     // Return safe summary without sensitive ciphertext or keys

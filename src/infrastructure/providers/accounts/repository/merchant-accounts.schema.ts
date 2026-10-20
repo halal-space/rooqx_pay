@@ -3,9 +3,11 @@ import {
   text,
   varchar,
   unique,
+  uniqueIndex,
   index,
   uuid,
 } from 'drizzle-orm/pg-core';
+import { sql } from 'drizzle-orm';
 import { baseColumns } from '../../../../database/baseColumns';
 import { tenantColumns } from '../../../../database/tenantColumns';
 import { organizations } from '../../../../database/schema';
@@ -49,12 +51,11 @@ export const merchantProviderAccounts = pgTable(
     status: varchar('status', { length: 50 }).default('active').notNull(),
   },
   (table) => [
-    // Enforces single active connection per provider per environment per organization.
-    unique('uq_merchant_provider_env').on(
-      table.organizationId,
-      table.provider,
-      table.environment,
-    ),
+    // Enforces at most one active connection per provider per environment per organization.
+    // Preserves historical revoked/replaced connections for immutable audit and historical verification.
+    uniqueIndex('uq_active_merchant_provider_env')
+      .on(table.organizationId, table.provider, table.environment)
+      .where(sql`${table.status} = 'active'`),
     // Composite unique constraint enabling composite foreign key referencing from payments table.
     unique('uq_merchant_account_org').on(table.id, table.organizationId),
     // Performance: Fast lookup when resolving merchant credentials during payment creation.

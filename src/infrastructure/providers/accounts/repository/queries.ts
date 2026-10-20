@@ -32,6 +32,7 @@ export class MerchantAccountQueries {
           eq(merchantProviderAccounts.organizationId, organizationId),
           eq(merchantProviderAccounts.environment, environment),
           eq(merchantProviderAccounts.provider, provider),
+          eq(merchantProviderAccounts.status, 'active'),
         ),
       )
       .limit(1);
@@ -56,7 +57,10 @@ export class MerchantAccountQueries {
     return account;
   }
 
-  async storeandUpdateMerchantAccount(
+  /**
+   * Creates a new active merchant account connection.
+   */
+  async createMerchantAccount(
     input: ConnectAccountInput,
     provider: string,
     encryptedSecretKey: string,
@@ -73,22 +77,71 @@ export class MerchantAccountQueries {
         providerMerchantId: input.providerMerchantId,
         status: 'active',
       })
-      .onConflictDoUpdate({
-        target: [
-          merchantProviderAccounts.organizationId,
-          merchantProviderAccounts.provider,
-          merchantProviderAccounts.environment,
-        ],
-        set: {
+      .returning();
+
+    return record;
+  }
+
+  /**
+   * Replaces an existing merchant connection:
+   * 1. Deactivates and marks the previous connection as 'revoked' so it is never used for new payments.
+   * 2. Inserts a brand new connection row with a new immutable UUID.
+   * Preserves historical payment integrity so historical payments referencing the old merchantAccountId
+   * continue to resolve and decrypt the exact credentials of the connection that authorized them.
+   */
+  async replaceMerchantAccount(
+    existingAccountId: string,
+    input: ConnectAccountInput,
+    provider: string,
+    encryptedSecretKey: string,
+  ) {
+    return await this.db.transaction(async (tx) => {
+      // Deactivate existing connection for new payments while preserving historical audit & credentials
+      await tx
+        .update(merchantProviderAccounts)
+        .set({
+          status: 'revoked',
+          updatedAt: new Date(),
+        })
+        .where(eq(merchantProviderAccounts.id, existingAccountId));
+
+      // Create new connection row with new immutable ID
+      const [newRecord] = await tx
+        .insert(merchantProviderAccounts)
+        .values({
+          organizationId: input.organizationId,
+          projectId: input.projectId,
+          provider,
+          environment: input.environment,
           encryptedSecretKey,
           publicKey: input.publicKey,
           providerMerchantId: input.providerMerchantId,
           status: 'active',
-          updatedAt: new Date(),
-        },
-      })
-      .returning();
+        })
+        .returning();
 
-    return record;
+      return newRecord;
+    });
+  }
+
+  async storeandUpdateMerchantAccount(
+    input: ConnectAccountInput,
+    provider: string,
+    encryptedSecretKey: string,
+  ) {
+    const existing = await this.getAccount(
+      input.organizationId,
+      input.environment,
+      provider,
+    );
+    if (existing) {
+      return this.replaceMerchantAccount(
+        existing.id,
+        input,
+        provider,
+        encryptedSecretKey,
+      );
+    }
+    return this.createMerchantAccount(input, provider, encryptedSecretKey);
   }
 }

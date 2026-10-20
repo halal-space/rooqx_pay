@@ -8,14 +8,19 @@ const mockedAxios = axios as jest.Mocked<typeof axios>;
 describe('MerchantAccountsService', () => {
   let service: MerchantAccountsService;
   const mockEncryptionService = {
-    encrypt: jest.fn().mockReturnValue('encrypted_mock_secret'),
-    decrypt: jest.fn().mockReturnValue('sk_test_decrypted_secret'),
+    encrypt: jest.fn().mockImplementation((raw) => `encrypted_${raw}`),
+    decrypt: jest.fn().mockImplementation((ciphertext) => {
+      if (ciphertext === 'encrypted_sk_test_account_X') return 'sk_test_account_X';
+      if (ciphertext === 'encrypted_sk_test_account_Y') return 'sk_test_account_Y';
+      return 'sk_test_decrypted_secret';
+    }),
   };
 
   const mockMerchantAccountQueries = {
     getAccount: jest.fn(),
     getAccountById: jest.fn(),
-    storeandUpdateMerchantAccount: jest.fn(),
+    createMerchantAccount: jest.fn(),
+    replaceMerchantAccount: jest.fn(),
   };
 
   beforeEach(() => {
@@ -43,6 +48,29 @@ describe('MerchantAccountsService', () => {
       ).rejects.toThrow(ProviderAuthError);
     });
 
+    it('creates a new connection when no active connection exists', async () => {
+      mockedAxios.get.mockResolvedValueOnce({ data: { status: true } });
+      mockMerchantAccountQueries.getAccount.mockResolvedValueOnce(null);
+      mockMerchantAccountQueries.createMerchantAccount.mockResolvedValueOnce({
+        id: 'acc-first',
+        organizationId: 'org-1',
+        environment: 'test',
+        provider: 'paystack',
+        publicKey: 'pk_test_first',
+        status: 'active',
+      });
+
+      const result = await service.connectAccount({
+        organizationId: 'org-1',
+        environment: 'test',
+        secretKey: 'sk_test_first_secret',
+        publicKey: 'pk_test_first',
+      });
+
+      expect(result.id).toBe('acc-first');
+      expect(mockMerchantAccountQueries.createMerchantAccount).toHaveBeenCalled();
+    });
+
     it('rejects replacing an active connection without explicit allowReplacement flag', async () => {
       mockedAxios.get.mockResolvedValueOnce({ data: { status: true } });
       mockMerchantAccountQueries.getAccount.mockResolvedValueOnce({
@@ -63,58 +91,79 @@ describe('MerchantAccountsService', () => {
       ).rejects.toThrow(ProviderAuthError);
     });
 
-    it('allows replacing an active connection when allowReplacement is true', async () => {
+    it('archives existing account and creates a brand new connection record when allowReplacement is true', async () => {
       mockedAxios.get.mockResolvedValueOnce({ data: { status: true } });
+      // Existing active connection for Account X
       mockMerchantAccountQueries.getAccount.mockResolvedValueOnce({
-        id: 'acc-1',
+        id: 'acc-X',
         organizationId: 'org-1',
         environment: 'test',
         provider: 'paystack',
+        publicKey: 'pk_test_account_X',
         status: 'active',
       });
-      mockMerchantAccountQueries.storeandUpdateMerchantAccount.mockResolvedValueOnce({
-        id: 'acc-1',
+
+      // Replacement creates a brand new connection row for Account Y
+      mockMerchantAccountQueries.replaceMerchantAccount.mockResolvedValueOnce({
+        id: 'acc-Y',
         organizationId: 'org-1',
         environment: 'test',
         provider: 'paystack',
-        publicKey: 'pk_test_new_key',
+        publicKey: 'pk_test_account_Y',
         status: 'active',
       });
 
       const result = await service.connectAccount({
         organizationId: 'org-1',
         environment: 'test',
-        secretKey: 'sk_test_valid_key',
-        publicKey: 'pk_test_new_key',
+        secretKey: 'sk_test_account_Y',
+        publicKey: 'pk_test_account_Y',
         allowReplacement: true,
       });
 
-      expect(result.id).toBe('acc-1');
-      expect(result.publicKey).toBe('pk_test_new_key');
+      // Brand new connection ID is returned (acc-X is preserved as revoked in DB, not overwritten)
+      expect(result.id).toBe('acc-Y');
+      expect(result.publicKey).toBe('pk_test_account_Y');
+      expect(mockMerchantAccountQueries.replaceMerchantAccount).toHaveBeenCalledWith(
+        'acc-X',
+        expect.objectContaining({ allowReplacement: true }),
+        'paystack',
+        'encrypted_sk_test_account_Y',
+      );
     });
   });
 
-  describe('resolveCredentialsById', () => {
-    it('resolves and decrypts credentials directly by merchantAccountId', async () => {
+  describe('Historical connection resolution fidelity', () => {
+    it('preserves historical credentials for payment verification after connection replacement', async () => {
+      // Historical payment referencing archived Account X
       mockMerchantAccountQueries.getAccountById.mockResolvedValueOnce({
-        id: 'acc-123',
+        id: 'acc-X',
         organizationId: 'org-1',
-        environment: 'live',
-        encryptedSecretKey: 'enc_secret',
-        publicKey: 'pk_live_123',
+        environment: 'test',
+        encryptedSecretKey: 'encrypted_sk_test_account_X',
+        publicKey: 'pk_test_account_X',
+        status: 'revoked', // Archived
+      });
+
+      // Verification resolves original credentials by saved merchantAccountId
+      const historicalCreds = await service.resolveCredentialsById('acc-X', 'org-1');
+      expect(historicalCreds.merchantAccountId).toBe('acc-X');
+      expect(historicalCreds.credentials.secretKey).toBe('sk_test_account_X');
+      expect(historicalCreds.credentials.publicKey).toBe('pk_test_account_X');
+
+      // Meanwhile, new payment resolution resolves the new active Account Y
+      mockMerchantAccountQueries.getAccount.mockResolvedValueOnce({
+        id: 'acc-Y',
+        organizationId: 'org-1',
+        environment: 'test',
+        encryptedSecretKey: 'encrypted_sk_test_account_Y',
+        publicKey: 'pk_test_account_Y',
         status: 'active',
       });
 
-      const result = await service.resolveCredentialsById('acc-123', 'org-1');
-
-      expect(result.merchantAccountId).toBe('acc-123');
-      expect(result.credentials.secretKey).toBe('sk_test_decrypted_secret');
-      expect(result.credentials.publicKey).toBe('pk_live_123');
-      expect(result.credentials.environment).toBe('live');
-      expect(mockMerchantAccountQueries.getAccountById).toHaveBeenCalledWith(
-        'acc-123',
-        'org-1',
-      );
+      const activeCreds = await service.resolveCredentials('org-1', 'test');
+      expect(activeCreds.merchantAccountId).toBe('acc-Y');
+      expect(activeCreds.credentials.secretKey).toBe('sk_test_account_Y');
     });
   });
 });
