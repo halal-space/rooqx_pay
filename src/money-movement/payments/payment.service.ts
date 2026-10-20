@@ -6,6 +6,10 @@ import { IdentityContext } from '../../common/types/identity-context';
 import { generateTransactionReference } from '../../common/helpers/gen-random-ref-no';
 import { CreatePaymentDto } from './dto/create-payment.dto';
 import { PaymentQueries } from './repository/queries';
+import {
+  PaymentProviderError,
+  ProviderTimeoutError,
+} from '../../infrastructure/providers/contracts/provider-errors';
 
 export interface InitializePaymentResult {
   payment: Payment;
@@ -120,21 +124,42 @@ export class PaymentService {
         providerReference: providerResult.providerReference,
       };
     } catch (error) {
-      // Transition payment row to 'failed'
-      await this.paymentQueries.updatePaymentStatus(payment.id, 'failed');
-      // Record failure event for auditability
-      await this.paymentQueries.createPaymentEvent({
-        paymentId: payment.id,
-        eventType: 'payment.initialization_failed',
-        fromStatus: 'pending',
-        toStatus: 'failed',
-        source: 'api',
-        correlationId: identity.requestId,
-        metadata: {
-          provider: providerName,
-          error: error instanceof Error ? error.message : 'Unknown error',
-        },
-      });
+      const isTimeout =
+        error instanceof ProviderTimeoutError ||
+        (error instanceof PaymentProviderError && error.code === 'TIMEOUT');
+
+      if (isTimeout) {
+        // Uncertain outcome: network drop or timeout does NOT mean Paystack rejected it.
+        // Payment row remains 'pending' with an uncertainty event for reconciliation/verify recovery.
+        await this.paymentQueries.createPaymentEvent({
+          paymentId: payment.id,
+          eventType: 'payment.initialization_timeout',
+          fromStatus: 'pending',
+          toStatus: 'pending',
+          source: 'api',
+          correlationId: identity.requestId,
+          metadata: {
+            provider: providerName,
+            error: error instanceof Error ? error.message : 'Timeout error',
+            uncertain: true,
+          },
+        });
+      } else {
+        // Confirmed terminal rejection (e.g. invalid credentials, invalid input)
+        await this.paymentQueries.updatePaymentStatus(payment.id, 'failed');
+        await this.paymentQueries.createPaymentEvent({
+          paymentId: payment.id,
+          eventType: 'payment.initialization_failed',
+          fromStatus: 'pending',
+          toStatus: 'failed',
+          source: 'api',
+          correlationId: identity.requestId,
+          metadata: {
+            provider: providerName,
+            error: error instanceof Error ? error.message : 'Unknown error',
+          },
+        });
+      }
 
       throw error;
     }
@@ -200,12 +225,29 @@ export class PaymentService {
       },
     );
 
-    // 7. Map provider status to authoritative payment domain status
+    // 7. Authoritative financial validation and domain status mapping
     const previousStatus = payment.status;
     let nextStatus: Payment['status'] = payment.status;
 
     if (verification.status === 'success') {
-      nextStatus = 'succeeded';
+      // Strict financial integrity checks: Reference, Amount, and Currency MUST match!
+      const matchesReference =
+        verification.providerReference === payment.reference;
+      const matchesAmount =
+        Number(verification.amountMinor) === Number(payment.amountMinor);
+      const matchesCurrency =
+        verification.currency?.toUpperCase() === payment.currency.toUpperCase();
+
+      if (matchesReference && matchesAmount && matchesCurrency) {
+        nextStatus = 'succeeded';
+      } else {
+        this.logger.error(
+          `Financial integrity discrepancy on payment [${payment.reference}]! ` +
+            `Expected: ${payment.amountMinor} ${payment.currency} (ref: ${payment.reference}). ` +
+            `Received: ${verification.amountMinor} ${verification.currency} (ref: ${verification.providerReference})`,
+        );
+        nextStatus = 'failed';
+      }
     } else if (
       verification.status === 'failed' ||
       verification.status === 'abandoned'
@@ -223,9 +265,14 @@ export class PaymentService {
         verification.paidAt,
       );
 
+      const isDiscrepancy =
+        verification.status === 'success' && nextStatus === 'failed';
+
       await this.paymentQueries.createPaymentEvent({
         paymentId: payment.id,
-        eventType: `payment.${nextStatus}`,
+        eventType: isDiscrepancy
+          ? 'payment.integrity_mismatch'
+          : `payment.${nextStatus}`,
         fromStatus: previousStatus,
         toStatus: nextStatus,
         source: 'api_verification',
@@ -234,6 +281,9 @@ export class PaymentService {
           provider: providerName,
           gatewayResponse: verification.gatewayResponse,
           providerTransactionId: verification.providerTransactionId,
+          verifiedAmount: verification.amountMinor,
+          verifiedCurrency: verification.currency,
+          discrepancy: isDiscrepancy,
         },
       });
 

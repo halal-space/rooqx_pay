@@ -11,9 +11,13 @@ import {
 } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { PaymentService, InitializePaymentResult } from './payment.service';
-import { CreatePaymentDto } from './dto/create-payment.dto';
+import {
+  CreatePaymentDto,
+  createPaymentSchema,
+} from './dto/create-payment.dto';
 import { IdentityContext } from '../../common/types/identity-context';
 import { PaymentProviderExceptionFilter } from '../../common/provider/filters/exception.filer';
+import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
 
 @Controller('/v1/payments')
 @UseFilters(PaymentProviderExceptionFilter)
@@ -27,7 +31,7 @@ export class PaymentController {
   @Post('initialize')
   @HttpCode(HttpStatus.OK)
   async initializePayment(
-    @Body() dto: CreatePaymentDto,
+    @Body(new ZodValidationPipe(createPaymentSchema)) dto: CreatePaymentDto,
     @Headers('x-organization-id') organizationId?: string,
     @Headers('x-project-id') projectId?: string,
     @Headers('x-pay-id') requestId?: string,
