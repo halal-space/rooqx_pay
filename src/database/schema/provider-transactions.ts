@@ -9,7 +9,9 @@ import {
   index,
   unique,
   uuid,
+  check,
 } from 'drizzle-orm/pg-core';
+import { sql } from 'drizzle-orm';
 import { baseColumns } from '../baseColumns';
 import { payments } from '../../money-movement/payments/repository/schema/payments.schema.';
 import { merchantProviderAccounts } from '../../infrastructure/providers/accounts/repository/merchant-accounts.schema';
@@ -87,6 +89,8 @@ export const providerTransactions = pgTable(
     index('idx_provider_tx_reference').on(table.providerReference),
     // Fast lookup of all attempts belonging to a logical payment.
     index('idx_provider_tx_payment').on(table.paymentId),
+    // Positive monetary amount constraint
+    check('ck_provider_tx_amount_positive', sql`${table.amountMinor} > 0`),
   ],
 );
 

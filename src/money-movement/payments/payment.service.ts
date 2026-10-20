@@ -89,8 +89,9 @@ export class PaymentService {
     });
 
     // 6. Call external provider rail (Non-blocking network call)
+    let providerResult;
     try {
-      const providerResult = await provider.initializePayment(
+      providerResult = await provider.initializePayment(
         {
           reference: payment.reference,
           amountMinor: payment.amountMinor,
@@ -101,51 +102,35 @@ export class PaymentService {
         },
         credentials,
       );
-
-      // 7. Record external transaction attempt with dynamic provider name
-      await this.paymentQueries.createProviderTransaction({
-        paymentId: payment.id,
-        merchantAccountId,
-        provider: providerName,
-        providerReference: providerResult.providerReference,
-        status: 'pending',
-        amountMinor: payment.amountMinor,
-        currency: payment.currency,
-      });
-
-      this.logger.log(
-        `Payment [${payment.reference}] initialized on rail [${providerName}] for org [${identity.organizationId}]`,
-      );
-
-      return {
-        payment,
-        authorizationUrl: providerResult.authorizationUrl,
-        accessCode: providerResult.accessCode,
-        providerReference: providerResult.providerReference,
-      };
     } catch (error) {
-      const isTimeout =
+      // Conservative classification of uncertainty:
+      const isUncertain =
         error instanceof ProviderTimeoutError ||
-        (error instanceof PaymentProviderError && error.code === 'TIMEOUT');
+        (error instanceof PaymentProviderError &&
+          (error.code === 'TIMEOUT' ||
+            error.code === 'NETWORK_ERROR' ||
+            error.code === 'PROVIDER_DOWN' ||
+            (error.statusCode !== undefined && error.statusCode >= 500)));
 
-      if (isTimeout) {
-        // Uncertain outcome: network drop or timeout does NOT mean Paystack rejected it.
+      if (isUncertain) {
+        // Uncertain outcome: network drop, timeout, or 5xx does NOT mean Paystack rejected it.
         // Payment row remains 'pending' with an uncertainty event for reconciliation/verify recovery.
         await this.paymentQueries.createPaymentEvent({
           paymentId: payment.id,
-          eventType: 'payment.initialization_timeout',
+          eventType: 'payment.initialization_uncertain',
           fromStatus: 'pending',
           toStatus: 'pending',
           source: 'api',
           correlationId: identity.requestId,
           metadata: {
             provider: providerName,
-            error: error instanceof Error ? error.message : 'Timeout error',
+            error: error instanceof Error ? error.message : 'Uncertain provider error',
+            code: error instanceof PaymentProviderError ? error.code : 'UNKNOWN',
             uncertain: true,
           },
         });
       } else {
-        // Confirmed terminal rejection (e.g. invalid credentials, invalid input)
+        // Confirmed terminal rejection (e.g. invalid credentials, 4xx client error, rejected)
         await this.paymentQueries.updatePaymentStatus(payment.id, 'failed');
         await this.paymentQueries.createPaymentEvent({
           paymentId: payment.id,
@@ -163,6 +148,48 @@ export class PaymentService {
 
       throw error;
     }
+
+    // 7. Provider call succeeded! Record external transaction attempt
+    try {
+      await this.paymentQueries.createProviderTransaction({
+        paymentId: payment.id,
+        merchantAccountId,
+        provider: providerName,
+        providerReference: providerResult.providerReference,
+        status: 'pending',
+        amountMinor: payment.amountMinor,
+        currency: payment.currency,
+      });
+    } catch (dbError) {
+      this.logger.error(
+        `Failed to record provider transaction for payment [${payment.reference}] after provider initialization succeeded!`,
+        dbError,
+      );
+      // NOTE: Do NOT mark payment as failed here! The charge was created on Paystack!
+      await this.paymentQueries.createPaymentEvent({
+        paymentId: payment.id,
+        eventType: 'payment.provider_tx_recording_failed',
+        fromStatus: 'pending',
+        toStatus: 'pending',
+        source: 'api',
+        correlationId: identity.requestId,
+        metadata: {
+          providerReference: providerResult.providerReference,
+          error: dbError instanceof Error ? dbError.message : 'DB error',
+        },
+      });
+    }
+
+    this.logger.log(
+      `Payment [${payment.reference}] initialized on rail [${providerName}] for org [${identity.organizationId}]`,
+    );
+
+    return {
+      payment,
+      authorizationUrl: providerResult.authorizationUrl,
+      accessCode: providerResult.accessCode,
+      providerReference: providerResult.providerReference,
+    };
   }
 
   /**
@@ -212,6 +239,7 @@ export class PaymentService {
     );
 
     // 6. Update physical provider transaction record
+    // 6. Update physical provider transaction record with what the rail actually reported
     await this.paymentQueries.updateProviderTransaction(
       payment.id,
       verification.providerReference,
@@ -246,7 +274,8 @@ export class PaymentService {
             `Expected: ${payment.amountMinor} ${payment.currency} (ref: ${payment.reference}). ` +
             `Received: ${verification.amountMinor} ${verification.currency} (ref: ${verification.providerReference})`,
         );
-        nextStatus = 'failed';
+        // Do NOT classify as ordinary failure; mark as disputed to prevent fulfillment while flagging for investigation.
+        nextStatus = 'disputed';
       }
     } else if (
       verification.status === 'failed' ||
@@ -265,13 +294,12 @@ export class PaymentService {
         verification.paidAt,
       );
 
-      const isDiscrepancy =
-        verification.status === 'success' && nextStatus === 'failed';
+      const isDiscrepancy = nextStatus === 'disputed';
 
       await this.paymentQueries.createPaymentEvent({
         paymentId: payment.id,
         eventType: isDiscrepancy
-          ? 'payment.integrity_mismatch'
+          ? 'payment.financial_discrepancy'
           : `payment.${nextStatus}`,
         fromStatus: previousStatus,
         toStatus: nextStatus,

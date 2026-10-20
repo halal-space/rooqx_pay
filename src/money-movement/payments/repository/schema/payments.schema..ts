@@ -8,7 +8,10 @@ import {
   pgEnum,
   index,
   uuid,
+  foreignKey,
+  check,
 } from 'drizzle-orm/pg-core';
+import { sql } from 'drizzle-orm';
 import { baseColumns } from '../../../../database/baseColumns';
 import { tenantColumns } from '../../../../database/tenantColumns';
 import { organizations } from '../../../../database/schema/organizations';
@@ -21,6 +24,7 @@ export const paymentStatusEnum = pgEnum('payment_status', [
   'succeeded', // Funds successfully settled on provider rail.
   'failed', // Terminal failure (e.g. card declined, expired session).
   'cancelled', // Explicitly cancelled by user or merchant.
+  'disputed', // Financial discrepancy or chargeback; requires reconciliation/review.
 ]);
 
 /**

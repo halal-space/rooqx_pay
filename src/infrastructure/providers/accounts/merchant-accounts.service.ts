@@ -91,6 +91,23 @@ export class MerchantAccountsService {
       }
     }
 
+    // Identity protection safeguard:
+    // If an account already exists, verify that this is a key rotation for the SAME merchant account.
+    // Overwriting credentials with a different merchant identity breaks historical payment verification.
+    const existing = await this.merchantAccountQueries.getAccount(
+      input.organizationId,
+      input.environment,
+      provider,
+    );
+
+    if (existing && existing.publicKey !== input.publicKey) {
+      throw new ProviderAuthError(
+        `Cannot replace merchant connection with a different merchant account. ` +
+          `Public key mismatch (expected: ${existing.publicKey}, received: ${input.publicKey}). ` +
+          `Historical payment verification requires preserving the original merchant identity.`,
+      );
+    }
+
     const encryptedSecretKey = this.encryptionService.encrypt(input.secretKey);
 
     const record =

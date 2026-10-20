@@ -122,7 +122,7 @@ export class PaymentQueries {
    */
   async updatePaymentStatus(
     paymentId: string,
-    status: 'pending' | 'processing' | 'succeeded' | 'failed' | 'cancelled',
+    status: Payment['status'],
     paidAt?: Date | null,
   ): Promise<Payment> {
     const [updated] = await this.db

@@ -55,6 +55,8 @@ export const merchantProviderAccounts = pgTable(
       table.provider,
       table.environment,
     ),
+    // Composite unique constraint enabling composite foreign key referencing from payments table.
+    unique('uq_merchant_account_org').on(table.id, table.organizationId),
     // Performance: Fast lookup when resolving merchant credentials during payment creation.
     index('idx_merchant_provider_lookup').on(
       table.organizationId,
