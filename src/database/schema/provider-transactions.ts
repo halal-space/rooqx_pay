@@ -11,7 +11,7 @@ import {
   uuid,
 } from 'drizzle-orm/pg-core';
 import { baseColumns } from '../baseColumns';
-import { payments } from '../../money-movement/payments/schema/payments.schema.';
+import { payments } from '../../money-movement/payments/repository/schema/payments.schema.';
 import { merchantProviderAccounts } from '../../infrastructure/providers/accounts/repository/merchant-accounts.schema';
 
 // Provider attempt status enum matching rail outcomes.

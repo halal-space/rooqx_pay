@@ -52,7 +52,7 @@ export type InitializePaymentRequest = z.infer<
 /**
  * @description Runtime schema validating the provider's initialization response.
  */
-const providerEnum = z.enum(['Paystack', 'Flutterwave']);
+const providerEnum = z.enum(['paystack', 'flutterwave']);
 export const initializedPaymentSchema = z.object({
   success: z.boolean(),
   provider: providerEnum,

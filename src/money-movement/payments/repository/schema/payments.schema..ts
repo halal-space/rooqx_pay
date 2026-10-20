@@ -9,10 +9,10 @@ import {
   index,
   uuid,
 } from 'drizzle-orm/pg-core';
-import { baseColumns } from '../../../database/baseColumns';
-import { tenantColumns } from '../../../database/tenantColumns';
-import { organizations } from '../../../database/schema/organizations';
-import { merchantProviderAccounts } from '../../../infrastructure/providers/accounts/repository/merchant-accounts.schema';
+import { baseColumns } from '../../../../database/baseColumns';
+import { tenantColumns } from '../../../../database/tenantColumns';
+import { organizations } from '../../../../database/schema/organizations';
+import { merchantProviderAccounts } from '../../../../infrastructure/providers/accounts/repository/merchant-accounts.schema';
 
 // Payment lifecycle status enum representing authoritative business state.
 export const paymentStatusEnum = pgEnum('payment_status', [
@@ -37,9 +37,9 @@ export const payments = pgTable(
     reference: varchar('reference', { length: 100 }).notNull().unique(),
 
     // Merchant organization ownership; restrict delete prevents accidental accounting deletion.
-    organizationId: uuid('organization_id').references(() => organizations.id, {
-      onDelete: 'restrict',
-    }),
+    organizationId: uuid('organization_id')
+      .references(() => organizations.id, { onDelete: 'restrict' })
+      .notNull(),
 
     // Optional project boundary if merchant isolates data per application.
     projectId: tenantColumns.projectId,

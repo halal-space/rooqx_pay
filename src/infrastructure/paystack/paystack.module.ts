@@ -12,6 +12,6 @@ import { PaystackService } from './paystack.service';
       useExisting: PaystackService,
     },
   ],
-  exports: [PaystackService, PAYMENT_PROVIDER, PaystackService],
+  exports: [PaystackService, PAYMENT_PROVIDER],
 })
 export class PaystackModule {}

@@ -10,6 +10,7 @@ import { DatabaseModule } from './database/database.module';
 import { databaseConfig } from './database/database.config';
 import { EncryptionModule } from './infrastructure/encryption/encryption.module';
 import { MerchantAccountsModule } from './infrastructure/providers/accounts/merchant-accounts.module';
+import { PaymentModule } from './money-movement/payments/payment.module';
 
 @Module({
   imports: [
@@ -22,12 +23,7 @@ import { MerchantAccountsModule } from './infrastructure/providers/accounts/merc
     }),
     // 1. Asynchronously configure Pino with your environment settings
     LoggerModule.forRootAsync({
-      imports: [
-        ConfigModule,
-        DatabaseModule,
-        PaystackModule,
-        MerchantAccountsModule,
-      ],
+      imports: [ConfigModule, DatabaseModule, PaystackModule],
       inject: [ConfigService],
       useFactory: (config: ConfigService<EnvConfig, true>) => {
         const isProduction =
@@ -75,6 +71,8 @@ import { MerchantAccountsModule } from './infrastructure/providers/accounts/merc
     DatabaseModule,
     EncryptionModule,
     PaystackModule,
+    MerchantAccountsModule,
+    PaymentModule,
   ],
 })
 export class AppModule {}

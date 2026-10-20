@@ -1,7 +1,7 @@
 import { pgTable, varchar, uuid, jsonb, index } from 'drizzle-orm/pg-core';
 import { baseColumns } from '../baseColumns';
 // Adjust this import path depending on where your payments schema is saved:
-import { payments } from '../../money-movement/payments/schema/payments.schema.';
+import { payments } from '../../money-movement/payments/repository/schema/payments.schema.';
 
 /**
  * @description Append-only payment lifecycle event log.

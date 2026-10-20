@@ -2,52 +2,65 @@ import {
   Body,
   Controller,
   Get,
+  Headers,
   HttpCode,
   HttpStatus,
   Param,
   Post,
   UseFilters,
 } from '@nestjs/common';
-import { PaystackService } from '../../infrastructure/paystack/paystack.service';
-import {
-  InitializedPayment,
-  InitializePaymentRequest,
-  ProviderCredentials,
-  VerifiedPaymentTransaction,
-  VerifyPaymentRequest,
-} from '../../infrastructure/providers/contracts/provider-types';
+import { randomUUID } from 'node:crypto';
+import { PaymentService, InitializePaymentResult } from './payment.service';
+import { CreatePaymentDto } from './dto/create-payment.dto';
+import { IdentityContext } from '../../common/types/identity-context';
 import { PaymentProviderExceptionFilter } from '../../common/provider/filters/exception.filer';
-//import { ApiTags } from '@nestjs/swagger';
 
 @Controller('/v1/payments')
 @UseFilters(PaymentProviderExceptionFilter)
-//@ApiTags('payments')
-export class PaystackController {
-  constructor(private readonly paystackService: PaystackService) {}
+export class PaymentController {
+  constructor(private readonly paymentService: PaymentService) {}
 
+  /**
+   * Initializes a payment checkout session.
+   * Resolves tenant BYOK credentials, records payment, and returns authorization URL.
+   */
   @Post('initialize')
   @HttpCode(HttpStatus.OK)
-  //@ApiOperation({ summary: 'Initialize a payment transaction' })
-  //@ApiResponse({ status: 200, description: 'Payment initialized successfully' })
-  //@ApiResponse({ status: 400, description: 'Invalid payment request' })
-  //@ApiResponse({ status: 500, description: 'Internal server error' })
   async initializePayment(
-    @Body() dto: InitializePaymentRequest,
-    credentials: ProviderCredentials,
-  ): Promise<InitializedPayment> {
-    return await this.paystackService.initializePayment(dto, credentials);
+    @Body() dto: CreatePaymentDto,
+    @Headers('x-organization-id') organizationId?: string,
+    @Headers('x-project-id') projectId?: string,
+    @Headers('x-pay-id') requestId?: string,
+  ): Promise<InitializePaymentResult> {
+    const identity: IdentityContext = {
+      organizationId: organizationId || 'default-org',
+      projectId,
+      scopes: ['payments:write'],
+      requestId: requestId || randomUUID(),
+    };
+
+    return await this.paymentService.initializePayment(dto, identity);
   }
 
+  /**
+   * Queries and verifies a payment status by public reference.
+   * Idempotent: transitions payment status and updates audit logs.
+   */
   @Get('verify/:reference')
   @HttpCode(HttpStatus.OK)
-  //@ApiOperation({ summary: 'Verify a payment transaction' })
-  //@ApiResponse({ status: 200, description: 'Payment verified successfully' })
-  //@ApiResponse({ status: 400, description: 'Invalid payment request' })
-  //@ApiResponse({ status: 500, description: 'Internal server error' })
   async verifyPayment(
-    @Body() dto: VerifyPaymentRequest,
-    credentials: ProviderCredentials,
-  ): Promise<VerifiedPaymentTransaction> {
-    return await this.paystackService.verifyPayment(dto, credentials);
+    @Param('reference') reference: string,
+    @Headers('x-organization-id') organizationId?: string,
+    @Headers('x-project-id') projectId?: string,
+    @Headers('x-pay-id') requestId?: string,
+  ) {
+    const identity: IdentityContext = {
+      organizationId: organizationId || 'default-org',
+      projectId,
+      scopes: ['payments:read'],
+      requestId: requestId || randomUUID(),
+    };
+
+    return await this.paymentService.verifyPayment(reference, identity);
   }
 }
