@@ -22,7 +22,8 @@ export interface ConnectAccountInput {
   environment: 'test' | 'live';
   secretKey: string; // paystack or flutter or stripe secretkey
   publicKey: string; // paystack or flutter or stripe publickey
-  providerMerchantId?: string; // paystack or flutter or stripe merchantid
+  providerMerchantId?: string; // Informational provider merchant/subaccount ID metadata
+  allowReplacement?: boolean; // Must be explicitly set to true to replace an active connection
 }
 
 @Injectable()
@@ -76,8 +77,45 @@ export class MerchantAccountsService {
   }
 
   /**
+   * Resolves and decrypts the merchant's credentials directly by merchant account ID.
+   * Guarantees payment verification remains immutably bound to the original merchant account
+   * that initiated the payment, even if the active organization credentials change or rotate.
+   */
+  async resolveCredentialsById(
+    merchantAccountId: string,
+    organizationId?: string,
+  ): Promise<ResolvedMerchantAccount> {
+    const account = await this.merchantAccountQueries.getAccountById(
+      merchantAccountId,
+      organizationId,
+    );
+
+    if (!account) {
+      throw new ProviderAuthError(
+        `Merchant provider account [${merchantAccountId}] not found${
+          organizationId ? ` for organization [${organizationId}]` : ''
+        }`,
+      );
+    }
+
+    // Decrypt in memory; plaintext key is never stored in DB or logged
+    const secretKey = this.encryptionService.decrypt(
+      account.encryptedSecretKey,
+    );
+
+    return {
+      merchantAccountId: account.id,
+      credentials: {
+        secretKey,
+        publicKey: account.publicKey,
+        environment: account.environment as 'test' | 'live',
+      },
+    };
+  }
+
+  /**
    * Stores or updates encrypted merchant credentials.
-   * Authenticates credentials with provider API and prevents accidental merchant account substitution.
+   * Authenticates credentials with provider API and enforces a conservative connection replacement policy.
    */
   async connectAccount(input: ConnectAccountInput) {
     const provider = input.provider ?? 'paystack';
@@ -92,7 +130,8 @@ export class MerchantAccountsService {
         );
       }
 
-      // 2. Authenticate credentials against Paystack API to ensure key is valid and active
+      // 2. Strict FAIL-CLOSED verification against Paystack API.
+      // Non-401 responses, including network failures, timeouts, and 5xx, must reject connection.
       try {
         await axios.get(
           'https://api.paystack.co/integration/payment_session_timeout',
@@ -104,46 +143,46 @@ export class MerchantAccountsService {
           },
         );
       } catch (err: unknown) {
-        if (axios.isAxiosError(err) && err.response?.status === 401) {
+        if (axios.isAxiosError(err)) {
+          if (err.response?.status === 401 || err.response?.status === 403) {
+            throw new ProviderAuthError(
+              'Invalid Paystack credentials: authentication failed against Paystack API',
+            );
+          }
           throw new ProviderAuthError(
-            'Invalid Paystack credentials: authentication failed against Paystack API',
+            `Paystack credential verification failed (HTTP ${err.response?.status ?? 'NETWORK_ERROR'}): ${err.message}`,
           );
         }
-        // Non-auth errors (e.g. rate limit, offline dev) are logged without blocking connection
-        this.logger.warn(
-          `Paystack credential verification check returned non-auth status: ${err instanceof Error ? err.message : 'Unknown'}`,
+        throw new ProviderAuthError(
+          `Paystack credential verification failed: ${err instanceof Error ? err.message : 'Unknown error'}`,
         );
       }
     }
 
-    // 3. Identity protection safeguard:
-    // If an account already exists, verify that this is a key rotation for the SAME merchant account.
-    // Overwriting credentials with a different merchant identity breaks historical payment verification.
+    // 3. Conservative connection-replacement policy:
+    // Third-party API keys (like Paystack) cannot authoritatively prove same-merchant identity via API.
+    // Therefore, do NOT allow silent in-place overwrite of an active connection.
+    // Replacement requires explicit confirmation (allowReplacement: true) to safeguard historical reconciliation.
     const existing = await this.merchantAccountQueries.getAccount(
       input.organizationId,
       input.environment,
       provider,
     );
 
-    if (existing) {
-      if (existing.publicKey !== input.publicKey) {
-        throw new ProviderAuthError(
-          `Cannot replace merchant connection with a different merchant account. ` +
-            `Public key mismatch (expected: ${existing.publicKey}, received: ${input.publicKey}). ` +
-            `Historical payment verification requires preserving the original merchant identity.`,
-        );
-      }
+    if (existing && existing.status === 'active' && !input.allowReplacement) {
+      throw new ProviderAuthError(
+        `An active payment connection already exists for organization [${input.organizationId}] ` +
+          `in ${input.environment} mode on rail [${provider}]. ` +
+          `Automatic credential replacement is disallowed because provider API keys do not prove merchant account identity. ` +
+          `To replace this connection, explicitly provide 'allowReplacement: true'.`,
+      );
+    }
 
-      if (
-        existing.providerMerchantId &&
-        input.providerMerchantId &&
-        existing.providerMerchantId !== input.providerMerchantId
-      ) {
-        throw new ProviderAuthError(
-          `Cannot replace merchant connection with a different merchant account. ` +
-            `Provider merchant ID mismatch (expected: ${existing.providerMerchantId}, received: ${input.providerMerchantId}).`,
-        );
-      }
+    if (existing && input.allowReplacement) {
+      this.logger.warn(
+        `Merchant connection replacement explicitly authorized for org [${input.organizationId}] ` +
+          `(${input.environment}) on [${provider}]. Previous account ID: [${existing.id}].`,
+      );
     }
 
     const encryptedSecretKey = this.encryptionService.encrypt(input.secretKey);

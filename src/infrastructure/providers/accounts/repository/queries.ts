@@ -39,6 +39,23 @@ export class MerchantAccountQueries {
     return account;
   }
 
+  async getAccountById(id: string, organizationId?: string) {
+    const conditions = [eq(merchantProviderAccounts.id, id)];
+    if (organizationId) {
+      conditions.push(
+        eq(merchantProviderAccounts.organizationId, organizationId),
+      );
+    }
+
+    const [account] = await this.db
+      .select()
+      .from(merchantProviderAccounts)
+      .where(and(...conditions))
+      .limit(1);
+
+    return account;
+  }
+
   async storeandUpdateMerchantAccount(
     input: ConnectAccountInput,
     provider: string,

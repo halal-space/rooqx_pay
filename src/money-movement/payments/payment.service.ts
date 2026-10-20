@@ -114,23 +114,8 @@ export class PaymentService {
         },
         credentials,
       );
-
-      // Provider call succeeded: update attempt record with gateway references
-      await this.paymentQueries.updateProviderTransaction(
-        payment.id,
-        payment.reference,
-        {
-          providerTransactionId: providerResult.accessCode,
-          status: 'processing',
-          gatewayResponse: 'Session initialized',
-          rawResponse: {
-            authorizationUrl: providerResult.authorizationUrl,
-            accessCode: providerResult.accessCode,
-          },
-        },
-      );
     } catch (error) {
-      // Conservative classification of uncertainty:
+      // Conservative classification of uncertainty vs confirmed failure:
       const isUncertain =
         error instanceof ProviderTimeoutError ||
         (error instanceof PaymentProviderError &&
@@ -190,6 +175,30 @@ export class PaymentService {
       throw error;
     }
 
+    // 8. Provider call succeeded: update attempt record with gateway session metadata in separate boundary.
+    // Local persistence failure after successful initialization MUST NOT be classified as provider rejection.
+    // Note: providerTransactionId is populated only upon settlement verification; accessCode is session metadata.
+    try {
+      await this.paymentQueries.updateProviderTransaction(
+        payment.id,
+        payment.reference,
+        {
+          status: 'processing',
+          gatewayResponse: 'Session initialized',
+          rawResponse: {
+            authorizationUrl: providerResult.authorizationUrl,
+            accessCode: providerResult.accessCode,
+          },
+        },
+      );
+    } catch (dbError) {
+      this.logger.error(
+        `Failed to update provider transaction record after successful provider initialization for [${payment.reference}]: ` +
+          `${dbError instanceof Error ? dbError.message : 'Unknown DB error'}`,
+      );
+      // Do NOT mark payment as failed. Provider initialization succeeded!
+    }
+
     this.logger.log(
       `Payment [${payment.reference}] initialized on rail [${providerName}] for org [${identity.organizationId}]`,
     );
@@ -206,9 +215,9 @@ export class PaymentService {
    * Authoritative payment verification:
    * 1. Finds payment scoped to tenant organization
    * 2. Resolves which provider rail handled this payment
-   * 3. Resolves merchant BYOK credentials for that rail
+   * 3. Resolves merchant BYOK credentials directly from the payment's saved merchantAccountId
    * 4. Queries external provider rail
-   * 5. Updates provider transaction record
+   * 5. Updates provider transaction record with authoritative transaction ID
    * 6. Atomically transitions payment status and records event
    */
   async verifyPayment(reference: string, identity: IdentityContext) {
@@ -234,12 +243,12 @@ export class PaymentService {
     const providerName = latestTx?.provider ?? 'paystack';
     const provider = this.providerRegistry.get(providerName);
 
-    // 4. Resolve merchant credentials for that provider
+    // 4. Resolve merchant credentials directly from the payment's saved merchantAccountId.
+    // Preserves original merchant connection even if organization credentials change or rotate.
     const { credentials } =
-      await this.merchantAccountsService.resolveCredentials(
+      await this.merchantAccountsService.resolveCredentialsById(
+        payment.merchantAccountId,
         payment.organizationId,
-        payment.environment as 'test' | 'live',
-        providerName,
       );
 
     // 5. Verify on external rail

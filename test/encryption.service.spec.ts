@@ -3,12 +3,12 @@ import { ConfigService } from '@nestjs/config';
 
 describe('EncryptionService', () => {
   let service: EncryptionService;
-  const mockConfigService = {
-    get: jest.fn().mockReturnValue('my_super_secret_32_byte_test_encryption_key!'),
-  } as unknown as ConfigService;
+  const mockConfig = {
+    key: 'my_super_secret_32_byte_test_encryption_key!',
+  };
 
   beforeEach(() => {
-    service = new EncryptionService(mockConfigService as any);
+    service = new EncryptionService(mockConfig as any);
   });
 
   it('encrypts and decrypts text accurately', () => {
