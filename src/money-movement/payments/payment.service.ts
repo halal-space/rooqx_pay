@@ -37,13 +37,13 @@ export class PaymentService {
     dto: CreatePaymentDto,
     identity: IdentityContext,
   ): Promise<InitializePaymentResult> {
-    const environment = dto.environment ?? 'test';
-    const providerName = (dto.provider ?? 'paystack').toLowerCase();
+    const environment = dto.environment ?? 'test'; //default to test if not set
+    const providerName = (dto.provider ?? 'paystack').toLowerCase(); //default to paystack if not set
 
-    // 1. Resolve provider adapter from registry (validates rail is supported)
+    //  Resolve provider adapter from registry (validates rail is supported)
     const provider = this.providerRegistry.get(providerName);
 
-    // 2. Resolve & decrypt merchant BYOK credentials for that specific provider
+    // Resolve & decrypt merchant BYOK credentials for that specific provider
     const { merchantAccountId, credentials } =
       await this.merchantAccountsService.resolveCredentials(
         identity.organizationId,
@@ -51,10 +51,10 @@ export class PaymentService {
         providerName,
       );
 
-    // 3. Generate unique public reference: 'rqx-pay-<timestamp>-<random>'
+    //  Generate unique public reference: 'rqx-pay-<timestamp>-<random>'
     const reference = generateTransactionReference('rqx-pay');
 
-    // 4. Persist authoritative logical payment record
+    //  Persist authoritative logical payment record
     const payment = await this.paymentQueries.createPayment({
       reference,
       organizationId: identity.organizationId,
@@ -69,7 +69,7 @@ export class PaymentService {
       metadata: dto.metadata,
     });
 
-    // 5. Record append-only lifecycle event
+    //  Record append-only lifecycle event
     await this.paymentQueries.createPaymentEvent({
       paymentId: payment.id,
       eventType: 'payment.initialized',
@@ -120,6 +120,8 @@ export class PaymentService {
         providerReference: providerResult.providerReference,
       };
     } catch (error) {
+      // Transition payment row to 'failed'
+      await this.paymentQueries.updatePaymentStatus(payment.id, 'failed');
       // Record failure event for auditability
       await this.paymentQueries.createPaymentEvent({
         paymentId: payment.id,

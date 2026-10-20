@@ -22,7 +22,7 @@ export const merchantProviderAccounts = pgTable(
 
     // Foreign key linking credentials to the owning merchant organization.
     organizationId: uuid('organization_id')
-      .references(() => organizations.id, { onDelete: 'cascade' })
+      .references(() => organizations.id, { onDelete: 'restrict' })
       .notNull(),
 
     // Optional project isolation if the merchant segregates credentials per application.

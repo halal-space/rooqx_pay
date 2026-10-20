@@ -6,7 +6,10 @@ import {
   Logger,
 } from '@nestjs/common';
 import { Request, Response } from 'express';
-import { PaymentProviderError } from '../../../infrastructure/providers/contracts/provider-errors';
+import {
+  PaymentProviderError,
+  ProviderErrorCode,
+} from '../../../infrastructure/providers/contracts/provider-errors';
 
 /**
  * @Catch(PaymentProviderError)
@@ -34,15 +37,18 @@ export class PaymentProviderExceptionFilter implements ExceptionFilter {
     const request = ctx.getRequest<Request>();
 
     // 3. Map our business/domain error code to the appropriate HTTP status code
-    const status = this.mapErrorCodeToHttpStatus(exception.code);
+    const status =
+      exception.statusCode && exception.statusCode >= 400 && exception.statusCode < 600
+        ? exception.statusCode
+        : this.mapErrorCodeToHttpStatus(exception.code);
 
     // 4. Log the error internally for monitoring/debugging (Sentry, Datadog, terminal)
-    // NOTE: We log the error message and path, but NEVER log credit card details or secret keys!
+    // NOTE: We log the error message and path, but NEVER log credit card details, request headers, or secret keys!
     this.logger.warn(
       `[${request.method}] ${request.url} - Payment Error [${exception.code}]: ${exception.message}`,
     );
 
-    // 5. Send back a clean, consistent, unified JSON response to the client
+    // 5. Send back a clean, consistent, unified JSON response to the client without exposing internal error causes
     response.status(status).json({
       // success: Explicit boolean indicator for the frontend/client
       success: exception.success,
@@ -53,15 +59,10 @@ export class PaymentProviderExceptionFilter implements ExceptionFilter {
       // message: Human-readable error message explaining what failed
       message: exception.message,
 
-      // code: Domain-specific machine-readable string (e.g. 'TIMEOUT', 'REJECTED')
-      // Useful for frontend logic like: if (code === 'CARD_EXPIRED') { ... }
+      // code: Domain-specific machine-readable string (e.g. 'TIMEOUT', 'DECLINED', 'AUTHENTICATION_ERROR')
       code: exception.code,
 
-      // type: Provider sub-classification (e.g., 'card_error', 'api_error')
-      type: exception.cause,
-
       // retryable: Tells the frontend/client whether trying the exact same request again might work
-      // e.g., true for network blips/timeouts, false for invalid card numbers
       retryable: exception.isRetryable,
 
       // timestamp: ISO date string to correlate client bug reports with server logs
@@ -75,29 +76,37 @@ export class PaymentProviderExceptionFilter implements ExceptionFilter {
   /**
    * Helper function to translate internal domain error codes into standard HTTP statuses.
    */
-  private mapErrorCodeToHttpStatus(code: string): number {
+  private mapErrorCodeToHttpStatus(code: ProviderErrorCode | string): number {
     switch (code) {
       // 504: The payment gateway took too long to answer
       case 'TIMEOUT':
         return HttpStatus.GATEWAY_TIMEOUT;
 
-      // 502: The gateway was down or returned unexpected/corrupted data
-      case 'NETWORK':
-      case 'INVALID_RESPONSE':
+      // 502: The gateway was down or returned network transport failures
+      case 'NETWORK_ERROR':
+      case 'PROVIDER_DOWN':
         return HttpStatus.BAD_GATEWAY;
 
-      // 409: Duplicate reference (idempotency key clash)
-      case 'DUPLICATE_TRANSACTION_REFERENCE':
-        return HttpStatus.CONFLICT;
-
       // 401: Invalid secret key or unauthorized with the gateway
-      case 'INVALID_KEY':
+      case 'AUTHENTICATION_ERROR':
         return HttpStatus.UNAUTHORIZED;
 
-      // 400: User input issues (e.g. invalid amount, unsupported currency, declined card)
-      case 'REJECTED':
-      default:
+      // 429: Upstream rate limit reached
+      case 'RATE_LIMIT_EXCEEDED':
+        return HttpStatus.TOO_MANY_REQUESTS;
+
+      // 402 / 400: User payment declined (e.g. insufficient funds, expired card)
+      case 'DECLINED':
+        return HttpStatus.PAYMENT_REQUIRED;
+
+      // 400: Invalid client input payload to the provider
+      case 'INVALID_REQUEST':
         return HttpStatus.BAD_REQUEST;
+
+      // 500: Unexpected internal provider execution error
+      case 'INTERNAL_ERROR':
+      default:
+        return HttpStatus.INTERNAL_SERVER_ERROR;
     }
   }
 }
